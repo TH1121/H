@@ -77,13 +77,27 @@ const domainUtils = {
 		}
 
 		const apexes = [];
+		const addApex = (apex) => {
+			const value = String(apex || '').replace(/^@/, '').trim().toLowerCase();
+			if (!value || !value.includes('.') || apexes.includes(value)) return;
+			apexes.push(value);
+			hosts.add(value);
+			hosts.add(`www.${value}`);
+			hosts.add(`mail.${value}`);
+		};
+
 		for (const item of domainList) {
-			const apex = String(item || '').replace(/^@/, '').trim().toLowerCase();
-			if (!apex || !apex.includes('.')) continue;
-			apexes.push(apex);
-			hosts.add(apex);
-			hosts.add(`www.${apex}`);
-			hosts.add(`mail.${apex}`);
+			addApex(item);
+		}
+
+		// Fallback: derive apex from public/custom host when domainList is missing
+		for (const candidate of [publicBaseUrl, customDomain, requestUrl]) {
+			const host = this.hostnameOf(candidate);
+			if (!host || host.endsWith('.workers.dev')) continue;
+			const parts = host.split('.');
+			if (parts.length >= 2) {
+				addApex(parts.slice(-2).join('.'));
+			}
 		}
 
 		return { hosts, apexes };
@@ -101,8 +115,15 @@ const domainUtils = {
 	 * Works on raw HTML/text so VML / plain-text / odd attributes are covered.
 	 */
 	stripUnsafeManagedUrls(input, allowed) {
-		const text = String(input || '');
-		if (!text || !allowed?.apexes?.length) return text;
+		let text = String(input || '');
+		if (!text) return text;
+
+		// Hard-remove known-dead mail asset host that callers sometimes hardcode
+		text = text
+			.replace(/https?:\/\/amail\.[a-z0-9.-]+(?::\d+)?(?:\/[^\s"'<>)\\]*)?/gi, '')
+			.replace(/\/\/amail\.[a-z0-9.-]+(?::\d+)?(?:\/[^\s"'<>)\\]*)?/gi, '');
+
+		if (!allowed?.apexes?.length) return text;
 
 		return text.replace(/https?:\/\/[^\s"'<>)\\]+/gi, (url) => {
 			let host = '';
@@ -112,7 +133,7 @@ const domainUtils = {
 				const matched = String(url).match(/^https?:\/\/([^/:]+)/i);
 				host = matched ? matched[1].toLowerCase() : '';
 			}
-			if (this.isUnconfiguredApexSubdomain(host, allowed)) {
+			if (host.startsWith('amail.') || this.isUnconfiguredApexSubdomain(host, allowed)) {
 				return '';
 			}
 			return url;

@@ -4,7 +4,7 @@
 
 | 仓库 / 项目 | 配置文件 | Cloudflare Deploy command |
 |-------------|----------|---------------------------|
-| `mail-330` | [`mail-worker/wrangler.mail-330.toml`](../mail-worker/wrangler.mail-330.toml) | `npx wrangler deploy -c wrangler.mail-330.toml` |
+| `mail-330` 仓库 → Worker `mail` | [`mail-worker/wrangler.mail-330.toml`](../mail-worker/wrangler.mail-330.toml) | `npx wrangler deploy -c wrangler.mail-330.toml` |
 | `H` | [`mail-worker/wrangler.h.toml`](../mail-worker/wrangler.h.toml) | `npx wrangler deploy -c wrangler.h.toml` |
 
 本地：
@@ -17,12 +17,12 @@ pnpm run deploy:h
 
 ## 你需要做的
 
-### mail-330（已写入当前 ID）
+### mail-330 仓库 → Worker `mail`（已写入当前 ID）
 
-1. Cloudflare 项目 **mail-330** → 设置 → 构建  
+1. Cloudflare 项目 **mail** → 设置 → 构建  
 2. **Deploy command** 改成：  
    `npx wrangler deploy -c wrangler.mail-330.toml`  
-3. 根目录选 `mail-worker`  
+3. 根目录选 `mail-worker`（`wrangler.mail-330.toml` 里 `name = "mail"`）  
 4. 重新部署  
 
 若 KV 仍报 not found，到 Cloudflare → KV 确认 ID，或新建后改 `wrangler.mail-330.toml` 里的 `id`。

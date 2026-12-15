@@ -1,9 +1,9 @@
-name = "mail-330"
+name = "mail"
 main = "src/index.js"
 compatibility_date = "2025-06-04"
 keep_vars = true
 
-# 仅用于 mail-330 仓库 / Cloudflare 项目
+# GitHub 仓库名是 mail-330，Cloudflare Worker 名是 mail
 # Deploy command: npx wrangler deploy -c wrangler.mail-330.toml
 
 [observability]
