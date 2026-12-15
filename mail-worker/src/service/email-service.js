@@ -328,16 +328,19 @@ const emailService = {
 		let { imageDataList, html } = await attService.toImageUrlHtml(c, content);
 
 		const publicBaseUrl = domainUtils.getPublicBaseUrl(c, customDomain) || domainUtils.getPublicBaseUrl(c, domainList?.[0]?.replace(/^@/, ''));
-		html = this.sanitizeOutgoingHtml(html, {
+		const sanitizeOpts = {
 			baseUrl: publicBaseUrl,
-			r2Domain,
+			// Ignore r2Domain for allowlist: Pigeo HTML may hardcode dead hosts like amail.*
+			r2Domain: '',
 			customDomain,
 			domainList,
 			requestUrl: c.req.url
-		});
-		if (!String(text || '').trim()) {
-			text = emailUtils.htmlToText(html);
-		}
+		};
+		html = this.sanitizeOutgoingHtml(html, sanitizeOpts);
+		// Always scrub text; if empty, derive from cleaned HTML
+		text = String(text || '').trim()
+			? this.sanitizeOutgoingText(text, sanitizeOpts)
+			: emailUtils.htmlToText(html);
 
 		//判断是否关闭发件功能
 		if (send === settingConst.send.CLOSE) {
@@ -1044,7 +1047,25 @@ const emailService = {
 			}
 		});
 
-		return document.toString();
+		// Catch leftover URLs in VML / comments / odd attributes that linkedom may keep
+		return domainUtils.stripUnsafeManagedUrls(document.toString(), allowed);
+	},
+
+	sanitizeOutgoingText(text, options = {}) {
+		if (!text) return '';
+		const opts = options || {};
+		const base = String(opts.baseUrl || '').replace(/\/$/, '');
+		const allowed = domainUtils.buildAllowedMailHosts({
+			publicBaseUrl: base,
+			r2Domain: opts.r2Domain,
+			customDomain: opts.customDomain,
+			domainList: opts.domainList,
+			requestUrl: opts.requestUrl
+		});
+		return domainUtils.stripUnsafeManagedUrls(text, allowed)
+			.replace(/[ \t]+\n/g, '\n')
+			.replace(/\n{3,}/g, '\n\n')
+			.trim();
 	},
 
 	selectById(c, emailId) {

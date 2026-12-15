@@ -94,6 +94,29 @@ const domainUtils = {
 		if (!host || !allowed?.apexes?.length) return false;
 		if (allowed.hosts.has(host)) return false;
 		return allowed.apexes.some(apex => host === apex || host.endsWith(`.${apex}`));
+	},
+
+	/**
+	 * Remove http(s) URLs whose host is an unconfigured subdomain of mail apex.
+	 * Works on raw HTML/text so VML / plain-text / odd attributes are covered.
+	 */
+	stripUnsafeManagedUrls(input, allowed) {
+		const text = String(input || '');
+		if (!text || !allowed?.apexes?.length) return text;
+
+		return text.replace(/https?:\/\/[^\s"'<>)\\]+/gi, (url) => {
+			let host = '';
+			try {
+				host = new URL(url).hostname.toLowerCase();
+			} catch (e) {
+				const matched = String(url).match(/^https?:\/\/([^/:]+)/i);
+				host = matched ? matched[1].toLowerCase() : '';
+			}
+			if (this.isUnconfiguredApexSubdomain(host, allowed)) {
+				return '';
+			}
+			return url;
+		});
 	}
 }
 
