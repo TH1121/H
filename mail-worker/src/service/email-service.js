@@ -317,7 +317,8 @@ const emailService = {
 			text, //邮件纯文本
 			content, //邮件内容
 			subject, //邮件标题
-			attachments = [] //附件
+			attachments = [], //附件
+			skipOpenTrack = false // 事务/开放 API 发信可跳过打开追踪像素，避免 .vip 外链图扣分
 		} = params;
 
 		const { recipients, receiveEmailList } = await this.buildRecipients(c, receiveEmail);
@@ -434,8 +435,13 @@ const emailService = {
 
 		let sendResult = {};
 		let sentByCloudflare = false;
-		const openTrackId = crypto.randomUUID();
-		html = this.injectOpenTrackPixel(c, html, openTrackId, publicBaseUrl);
+		const openTrackId = skipOpenTrack ? null : crypto.randomUUID();
+		if (openTrackId) {
+			html = this.injectOpenTrackPixel(c, html, openTrackId, publicBaseUrl);
+		} else {
+			// Still strip any leftover track pixels from forwarded/API HTML
+			html = (html || '').replace(/<img\b[^>]*\/api\/track\/open\/[^>]*>/gi, '');
+		}
 
 		const sendParams = {
 			name,
