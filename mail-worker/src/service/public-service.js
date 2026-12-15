@@ -263,7 +263,8 @@ const publicService = {
 			receiveEmail: [to],
 			subject: mailSubject,
 			content: html,
-			text
+			text,
+			skipOpenTrack: true
 		}, accountRow.userId);
 
 		const emailRow = sendResult?.[0];
@@ -365,7 +366,8 @@ const publicService = {
 			receiveEmail: toList,
 			subject,
 			content: htmlContent,
-			text: plainText
+			text: plainText,
+			skipOpenTrack: true
 		}, accountRow.userId);
 
 		const emailRow = result?.[0];

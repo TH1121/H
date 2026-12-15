@@ -524,7 +524,9 @@ const emailService = {
 		//保存到数据库并返回结果
 		const emailResult = await orm(c).insert(email).values(emailData).returning().get();
 
-		await c.env.kv.put(kvConst.OPEN_TRACK + openTrackId, String(emailResult.emailId), { expirationTtl: 60 * 60 * 24 * 180 });
+		if (openTrackId) {
+			await c.env.kv.put(kvConst.OPEN_TRACK + openTrackId, String(emailResult.emailId), { expirationTtl: 60 * 60 * 24 * 180 });
+		}
 
 		//保存内嵌附件
 		if (imageDataList.length > 0) {
