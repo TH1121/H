@@ -356,13 +356,16 @@ const publicService = {
 
 		const accountRow = await this.resolveSenderAccount(c, from);
 
+		const htmlContent = content || '';
+		const plainText = String(text || '').trim() || emailUtils.htmlToText(htmlContent);
+
 		const result = await emailService.send(c, {
 			accountId: accountRow.accountId,
 			name: name || accountRow.name || emailUtils.getName(accountRow.email),
 			receiveEmail: toList,
 			subject,
-			content: content || '',
-			text: text || ''
+			content: htmlContent,
+			text: plainText
 		}, accountRow.userId);
 
 		const emailRow = result?.[0];

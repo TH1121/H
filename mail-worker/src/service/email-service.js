@@ -323,9 +323,21 @@ const emailService = {
 		const { recipients, receiveEmailList } = await this.buildRecipients(c, receiveEmail);
 		receiveEmail = receiveEmailList;
 
-		const { resendTokens, r2Domain, send, domainList } = await settingService.query(c);
+		const { resendTokens, r2Domain, send, domainList, customDomain } = await settingService.query(c);
 
 		let { imageDataList, html } = await attService.toImageUrlHtml(c, content);
+
+		const publicBaseUrl = domainUtils.getPublicBaseUrl(c, customDomain) || domainUtils.getPublicBaseUrl(c, domainList?.[0]?.replace(/^@/, ''));
+		html = this.sanitizeOutgoingHtml(html, {
+			baseUrl: publicBaseUrl,
+			r2Domain,
+			customDomain,
+			domainList,
+			requestUrl: c.req.url
+		});
+		if (!String(text || '').trim()) {
+			text = emailUtils.htmlToText(html);
+		}
 
 		//判断是否关闭发件功能
 		if (send === settingConst.send.CLOSE) {
@@ -420,7 +432,7 @@ const emailService = {
 		let sendResult = {};
 		let sentByCloudflare = false;
 		const openTrackId = crypto.randomUUID();
-		html = this.injectOpenTrackPixel(c, html, openTrackId);
+		html = this.injectOpenTrackPixel(c, html, openTrackId, publicBaseUrl);
 
 		const sendParams = {
 			name,
@@ -860,10 +872,17 @@ const emailService = {
 		const images = Array.from(document.querySelectorAll('img'));
 
 		const useAtts = []
+		r2domain = domainUtils.toOssDomain(r2domain)
 
 		for (const img of images) {
 
 			const src = img.getAttribute('src');
+
+			// Open-track pixels must stay absolute worker URLs; never rewrite to r2 {{domain}}
+			if (domainUtils.isOpenTrackUrl(src)) {
+				continue;
+			}
+
 			if (src && src.startsWith('cid:') && cidAttList) {
 
 				const cid = src.replace(/^cid:/, '');
@@ -877,9 +896,7 @@ const emailService = {
 
 			}
 
-			r2domain = domainUtils.toOssDomain(r2domain)
-
-			if (src && src.startsWith(r2domain + '/')) {
+			if (r2domain && src && src.startsWith(r2domain + '/')) {
 				img.setAttribute('src', src.replace(r2domain + '/', '{{domain}}'));
 			}
 
@@ -888,6 +905,144 @@ const emailService = {
 		useAtts.forEach(att => {
 			att.type = attConst.type.EMBED
 		})
+
+		return document.toString();
+	},
+
+	/**
+	 * Normalize outbound HTML to reduce mail-tester / SpamAssassin penalties:
+	 * absolute links, capped font sizes, strip stale open-track pixels,
+	 * and drop unconfigured same-apex hosts (e.g. amail.example.com).
+	 */
+	sanitizeOutgoingHtml(html, options = {}) {
+		if (!html) {
+			return '';
+		}
+
+		const opts = typeof options === 'string' ? { baseUrl: options } : (options || {});
+		const { document } = parseHTML(html);
+		const base = String(opts.baseUrl || '').replace(/\/$/, '');
+		const allowed = domainUtils.buildAllowedMailHosts({
+			publicBaseUrl: base,
+			r2Domain: opts.r2Domain,
+			customDomain: opts.customDomain,
+			domainList: opts.domainList,
+			requestUrl: opts.requestUrl
+		});
+
+		const toAbsolute = (raw) => {
+			const value = String(raw || '').trim();
+			if (!value || value.startsWith('#') || value.startsWith('mailto:') || value.startsWith('tel:') || value.startsWith('cid:') || value.startsWith('data:')) {
+				return value;
+			}
+			if (/^https?:\/\//i.test(value)) {
+				return value;
+			}
+			if (!base) {
+				return value;
+			}
+			if (value.startsWith('//')) {
+				return 'https:' + value;
+			}
+			if (value.startsWith('/')) {
+				return base + value;
+			}
+			return `${base}/${value.replace(/^\.\//, '')}`;
+		};
+
+		const isUnsafeManagedHostUrl = (raw) => {
+			if (!raw || !/^https?:\/\//i.test(raw)) return false;
+			const host = domainUtils.hostnameOf(raw);
+			return domainUtils.isUnconfiguredApexSubdomain(host, allowed);
+		};
+
+		const scrubCssUrls = (style) => {
+			if (!style || !/url\s*\(/i.test(style)) return style;
+			return style.replace(/url\s*\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (match, _q, url) => {
+				const abs = toAbsolute(String(url || '').trim());
+				if (isUnsafeManagedHostUrl(abs)) {
+					return 'url()';
+				}
+				return match;
+			});
+		};
+
+		document.querySelectorAll('img').forEach(img => {
+			const src = img.getAttribute('src');
+			if (!src) return;
+
+			if (domainUtils.isOpenTrackUrl(src) && !/^https?:\/\//i.test(src)) {
+				// Drop stale relative track pixels; a fresh absolute one is injected later
+				img.remove();
+				return;
+			}
+
+			const abs = toAbsolute(src);
+			if (isUnsafeManagedHostUrl(abs)) {
+				img.remove();
+				return;
+			}
+			if (abs !== src) {
+				img.setAttribute('src', abs);
+			}
+		});
+
+		document.querySelectorAll('a[href]').forEach(a => {
+			const href = a.getAttribute('href');
+			if (!href) return;
+			const abs = toAbsolute(href);
+			if (isUnsafeManagedHostUrl(abs)) {
+				const parent = a.parentNode;
+				if (parent) {
+					while (a.firstChild) {
+						parent.insertBefore(a.firstChild, a);
+					}
+					a.remove();
+				} else {
+					a.removeAttribute('href');
+				}
+				return;
+			}
+			if (abs !== href) {
+				a.setAttribute('href', abs);
+			}
+		});
+
+		const MAX_FONT_PX = 24;
+		const rewriteFontSize = (style) => {
+			if (!style) return style;
+			return style.replace(/font-size\s*:\s*([^;]+)/gi, (match, value) => {
+				const raw = String(value).trim().toLowerCase();
+				let px = null;
+				if (raw.endsWith('px')) {
+					px = parseFloat(raw);
+				} else if (raw.endsWith('pt')) {
+					px = parseFloat(raw) * (96 / 72);
+				} else if (raw.endsWith('em') || raw.endsWith('rem')) {
+					px = parseFloat(raw) * 16;
+				} else if (/^\d+(\.\d+)?$/.test(raw)) {
+					px = parseFloat(raw);
+				}
+				if (px != null && !Number.isNaN(px) && px > MAX_FONT_PX) {
+					return `font-size:${MAX_FONT_PX}px`;
+				}
+				return match;
+			});
+		};
+
+		document.querySelectorAll('[style]').forEach(el => {
+			let style = el.getAttribute('style') || '';
+			style = rewriteFontSize(style);
+			style = scrubCssUrls(style);
+			if (style) el.setAttribute('style', style);
+		});
+
+		document.querySelectorAll('font[size]').forEach(el => {
+			const size = Number(el.getAttribute('size'));
+			if (!Number.isNaN(size) && size > 4) {
+				el.setAttribute('size', '4');
+			}
+		});
 
 		return document.toString();
 	},
@@ -1020,19 +1175,27 @@ const emailService = {
 		return { recipients, receiveEmailList };
 	},
 
-	injectOpenTrackPixel(c, html, trackId) {
-		const origin = new URL(c.req.url).origin;
-		const pixel = `<img src="${origin}/api/track/open/${trackId}" width="1" height="1" alt="" style="display:none!important;width:1px;height:1px;border:0;overflow:hidden;" />`;
+	injectOpenTrackPixel(c, html, trackId, publicBaseUrl) {
+		const base = String(publicBaseUrl || domainUtils.getPublicBaseUrl(c)).replace(/\/$/, '');
+		if (!base || !trackId) {
+			return html || '';
+		}
 
-		if (!html) {
+		// Remove previous open-track pixels (relative or absolute) to avoid broken duplicate links
+		let cleaned = html || '';
+		cleaned = cleaned.replace(/<img\b[^>]*\/api\/track\/open\/[^>]*>/gi, '');
+
+		const pixel = `<img src="${base}/api/track/open/${trackId}" width="1" height="1" alt="" style="display:none!important;width:1px;height:1px;border:0;overflow:hidden;" />`;
+
+		if (!cleaned) {
 			return `<div>${pixel}</div>`;
 		}
 
-		if (/<\/body>/i.test(html)) {
-			return html.replace(/<\/body>/i, `${pixel}</body>`);
+		if (/<\/body>/i.test(cleaned)) {
+			return cleaned.replace(/<\/body>/i, `${pixel}</body>`);
 		}
 
-		return `${html}${pixel}`;
+		return `${cleaned}${pixel}`;
 	},
 
 	async selectUserEmailCountList(c, userIds, type, del = isDel.NORMAL) {
