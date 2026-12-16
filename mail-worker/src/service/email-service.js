@@ -566,6 +566,16 @@ const emailService = {
 		return [ emailResult ];
 	},
 
+	buildListUnsubscribeHeaders(accountEmail) {
+		const address = String(accountEmail || '').trim();
+		if (!address || !address.includes('@')) {
+			return {};
+		}
+		return {
+			'List-Unsubscribe': `<mailto:${address}?subject=unsubscribe>`
+		};
+	},
+
 	async sendByCloudflareEmail(c, params) {
 		const sendForm = {
 			from: { email: params.accountEmail, name: params.name },
@@ -586,11 +596,15 @@ const emailService = {
 			sendForm.attachments = attachments;
 		}
 
+		const headers = {
+			...this.buildListUnsubscribeHeaders(params.accountEmail)
+		};
 		if (params.sendType === 'reply' && params.messageId) {
-			sendForm.headers = {
-				'in-reply-to': params.messageId,
-				'references': params.messageId
-			};
+			headers['in-reply-to'] = params.messageId;
+			headers['references'] = params.messageId;
+		}
+		if (Object.keys(headers).length > 0) {
+			sendForm.headers = headers;
 		}
 
 		const result = await c.env.email.send(sendForm);
@@ -614,11 +628,15 @@ const emailService = {
 			attachments: await this.toResendAttachments(params.attachments)
 		};
 
+		const headers = {
+			...this.buildListUnsubscribeHeaders(params.accountEmail)
+		};
 		if (params.sendType === 'reply') {
-			sendForm.headers = {
-				'in-reply-to': params.messageId,
-				'references': params.messageId
-			};
+			headers['in-reply-to'] = params.messageId;
+			headers['references'] = params.messageId;
+		}
+		if (Object.keys(headers).length > 0) {
+			sendForm.headers = headers;
 		}
 
 		return await resend.emails.send(sendForm);
