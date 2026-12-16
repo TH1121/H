@@ -1037,7 +1037,7 @@ const emailService = {
 			}
 		});
 
-		const MAX_FONT_PX = 18;
+		const MAX_FONT_PX = 16;
 		const rewriteFontSize = (style) => {
 			if (!style) return style;
 			return style.replace(/font-size\s*:\s*([^;]+)/gi, (match, value) => {
@@ -1068,8 +1068,8 @@ const emailService = {
 
 		document.querySelectorAll('font[size]').forEach(el => {
 			const size = Number(el.getAttribute('size'));
-			if (!Number.isNaN(size) && size > 4) {
-				el.setAttribute('size', '4');
+			if (!Number.isNaN(size) && size > 3) {
+				el.setAttribute('size', '3');
 			}
 		});
 
