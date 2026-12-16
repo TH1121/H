@@ -1019,7 +1019,7 @@ const emailService = {
 			}
 		});
 
-		const MAX_FONT_PX = 24;
+		const MAX_FONT_PX = 18;
 		const rewriteFontSize = (style) => {
 			if (!style) return style;
 			return style.replace(/font-size\s*:\s*([^;]+)/gi, (match, value) => {
